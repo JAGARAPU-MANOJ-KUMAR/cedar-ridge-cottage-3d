@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --color-studio-bg: rgba(15, 18, 21, 0.92);
+  --color-studio-surface: #181c20;
+  --color-studio-border: #252b31;
+  --color-studio-accent: #4fa39a;
+  --color-studio-ink: #eef1f4;
+  --color-studio-muted: #98a3ae;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background-color: #0f1215;
+    color: #eef1f4;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Precision CAD range slider */
+input[type="range"].arch-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 2px;
+  border-radius: 1px;
+  background: #30373f;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].arch-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: #4fa39a;
+  border: 1.5px solid #0f1215;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type="range"].arch-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  background: #6abcb3;
+}
+
+input[type="range"].arch-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: #4fa39a;
+  border: 1.5px solid #0f1215;
+  cursor: pointer;
+}
+
+/* Focus visibility for keyboard navigation */
+button:focus-visible,
+input:focus-visible {
+  outline: 1.5px solid #4fa39a;
+  outline-offset: 2px;
+}
+
+/* Slim dark scrollbar inside inspector rail */
+.studio-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: #2f363e;
+  border-radius: 2px;
+}
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: #434d58;
+}
