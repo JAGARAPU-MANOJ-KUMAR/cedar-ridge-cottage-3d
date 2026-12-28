@@ -1,0 +1,19 @@
+{
+  "name": "Skyline Studio — 3D Architecture & Property Review",
+  "short_name": "Skyline",
+  "description": "Cross-platform interactive 3D architectural visualization studio for reviewing skylines, high-rise floorplates, residential houses, design finishes, and construction progress.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e1116",
+  "theme_color": "#0e1116",
+  "categories": ["business", "productivity", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

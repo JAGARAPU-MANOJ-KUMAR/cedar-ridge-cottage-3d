@@ -90,3 +90,25 @@ input:focus-visible {
 .studio-scroll::-webkit-scrollbar-thumb:hover {
   background: #434d58;
 }
+
+/* Signature bronze-slate lift door opening animation */
+@keyframes liftDoorLeft {
+  0%, 28% { transform: translateX(0); }
+  100% { transform: translateX(-102%); }
+}
+@keyframes liftDoorRight {
+  0%, 28% { transform: translateX(0); }
+  100% { transform: translateX(102%); }
+}
+.lift-left {
+  animation: liftDoorLeft 1.15s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+}
+.lift-right {
+  animation: liftDoorRight 1.15s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lift-left, .lift-right {
+    animation: none;
+    display: none;
+  }
+}

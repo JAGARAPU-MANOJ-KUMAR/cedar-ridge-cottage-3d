@@ -1,384 +1,309 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CAMERA_PRESETS,
-  FINISH_PRESETS,
-  computeSolarState,
-  type CameraPresetId,
-  type FinishPresetId,
-  type LightingPresetId,
-  type NavigationMode,
-  type RenderQuality,
-  type SeatSpot,
-} from './scene/dimensions';
-import {
-  HouseSceneEngine,
-  type CameraPose,
-  type EngineTelemetry,
-  type HoverHint,
-  type RoofMode,
-} from './scene/HouseSceneEngine';
-import { SceneHUD } from './components/SceneHUD';
+  DESIGN_PRESETS,
+  FLOORING_OPTIONS,
+  PROJECTS,
+  SOFA_OPTIONS,
+  getFloorUnit,
+  type DesignPreset,
+  type ProjectId,
+  type SkyMood,
+  type StudioTab,
+} from './scene/catalog';
+import { SkylineEngine } from './scene/SkylineEngine';
+import { SkylineStudioUI, type SavedItem } from './components/SkylineStudioUI';
 
-const PRESET_TO_HOUR: Record<LightingPresetId, number> = {
-  morning: 8.2,
-  daylight: 12.5,
-  golden: 17.6,
-  evening: 20.1,
-};
+const STORAGE_KEY = 'skyline_studio_saved_v1';
+
+interface DesignSnapshot {
+  style: DesignPreset;
+  flooringId: string;
+  sofaId: string;
+}
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<HouseSceneEngine | null>(null);
+  const engineRef = useRef<SkylineEngine | null>(null);
 
-  const [activeView, setActiveView] = useState<CameraPresetId>('hero');
-  const [navMode, setNavMode] = useState<NavigationMode>('orbit');
-  const [activeSeat, setActiveSeat] = useState<SeatSpot | null>(null);
-  const [activeRoofMode, setActiveRoofMode] = useState<RoofMode>('full');
-  const [explodeAmount, setExplodeAmount] = useState(0);
-  const [activeFinish, setActiveFinish] = useState<FinishPresetId>('greige');
-  const [activeRoofTint, setActiveRoofTint] = useState<string>(FINISH_PRESETS[0].roofTileTint);
-  const [activeTimber, setActiveTimber] = useState<string>(FINISH_PRESETS[0].postColor);
-  const [activeLensId, setActiveLensId] = useState<string>('35mm');
-  const [activeLight, setActiveLight] = useState<LightingPresetId>('daylight');
-  const [sunHour, setSunHour] = useState<number>(12.5);
-  const [dayOfYear, setDayOfYear] = useState<number>(172); // June 21 summer solstice
-  const [solarReadout, setSolarReadout] = useState(() => {
-    const s = computeSolarState(12.5, 172);
-    return {
-      elevationDeg: s.elevationDeg,
-      azimuthDeg: s.azimuthDeg,
-      irradianceWm2: s.irradianceWm2,
-    };
+  const [activeTab, setActiveTab] = useState<StudioTab>('projects');
+  const [activeProjectId, setActiveProjectId] = useState<ProjectId>('aurelia-tower');
+  const [selectedFloor, setSelectedFloor] = useState<number>(28);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const [activeStyle, setActiveStyle] = useState<DesignPreset>(DESIGN_PRESETS[0]);
+  const [activeFlooringId, setActiveFlooringId] = useState<string>(FLOORING_OPTIONS[0].id);
+  const [activeSofaId, setActiveSofaId] = useState<string>(SOFA_OPTIONS[0].id);
+  const [undoStack, setUndoStack] = useState<DesignSnapshot[]>([]);
+
+  const [buildPct, setBuildPct] = useState<number>(68);
+  const [skyMood, setSkyMood] = useState<SkyMood>('daylight');
+  const [sunHour, setSunHour] = useState<number>(13.5);
+  const [lightsOn, setLightsOn] = useState<boolean>(false);
+
+  // Brief architectural lift-door curtain intro (immediately skippable!)
+  const [showIntro, setShowIntro] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
-  const [doorsOpen, setDoorsOpen] = useState(false);
-  const [lightsOn, setLightsOn] = useState<boolean | null>(null);
-  const [dimensionsVisible, setDimensionsVisible] = useState(false);
-  const [sunPathVisible, setSunPathVisible] = useState(false);
-  const [fansSpinning, setFansSpinning] = useState(true);
-  const [tourPaused, setTourPaused] = useState(false);
-  const [renderQuality, setRenderQuality] = useState<RenderQuality>('studio');
-  const [pose, setPose] = useState<CameraPose>({ x: 10.6, z: 13.8, yawRad: -0.62, fovDeg: 44 });
-  const [telemetry, setTelemetry] = useState<EngineTelemetry | null>(null);
-  const [hoverHint, setHoverHint] = useState<HoverHint | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
-  );
-  const [minimapOpen, setMinimapOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : false
-  );
-  const [contextLost, setContextLost] = useState(false);
 
-  const handleSelectView = useCallback((id: CameraPresetId) => {
-    setActiveView(id);
-    const preset = CAMERA_PRESETS.find((p) => p.id === id);
-    if (preset?.suggestedRoofMode) {
-      setActiveRoofMode(preset.suggestedRoofMode);
-      setExplodeAmount(preset.suggestedRoofMode === 'cutaway' ? 1 : 0);
-      engineRef.current?.setRoofMode(preset.suggestedRoofMode);
+  const [savedItems, setSavedItems] = useState<SavedItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as SavedItem[]) : [];
+    } catch {
+      return [];
     }
-    engineRef.current?.setCameraPreset(id);
-  }, []);
+  });
 
-  const handleEnterWalk = useCallback(() => {
-    setActiveRoofMode('full');
-    setExplodeAmount(0);
-    engineRef.current?.enterWalkMode();
-  }, []);
-
-  const handleExitWalk = useCallback(() => {
-    setActiveView('hero');
-    setTourPaused(false);
-    engineRef.current?.enterOrbitMode('hero');
-  }, []);
-
-  const handleEnterTour = useCallback(() => {
-    setActiveRoofMode('full');
-    setExplodeAmount(0);
-    setTourPaused(false);
-    engineRef.current?.enterTourMode();
-  }, []);
-
-  const handleToggleTourPause = useCallback(() => {
-    setTourPaused((prev) => {
-      const next = !prev;
-      engineRef.current?.setTourPaused(next);
-      return next;
-    });
-  }, []);
-
-  const handleSitAt = useCallback((seatId: string) => {
-    setActiveRoofMode('full');
-    setExplodeAmount(0);
-    engineRef.current?.sitAt(seatId);
-  }, []);
-
-  const handleStandUp = useCallback(() => {
-    engineRef.current?.standUp();
-  }, []);
-
-  const handleCycleSeat = useCallback((dir: 1 | -1) => {
-    engineRef.current?.cycleSeat(dir);
-  }, []);
-
-  const handleSelectLens = useCallback((lensId: string, fov: number) => {
-    setActiveLensId(lensId);
-    engineRef.current?.setLensFov(fov);
-  }, []);
-
-  const handleSelectRoofMode = useCallback((mode: RoofMode) => {
-    setActiveRoofMode(mode);
-    const nextExplode = mode === 'exploded' ? 0.65 : mode === 'cutaway' ? 1 : 0;
-    setExplodeAmount(nextExplode);
-    engineRef.current?.setRoofMode(mode, nextExplode);
-  }, []);
-
-  const handleChangeExplode = useCallback((val: number) => {
-    setExplodeAmount(val);
-    setActiveRoofMode(val <= 0.02 ? 'full' : 'exploded');
-    engineRef.current?.setExplodeAmount(val);
-  }, []);
-
-  const handleSelectFinish = useCallback((id: FinishPresetId) => {
-    setActiveFinish(id);
-    const preset = FINISH_PRESETS.find((f) => f.id === id);
-    if (preset) {
-      setActiveRoofTint(preset.roofTileTint);
-      setActiveTimber(preset.postColor);
-    }
-    engineRef.current?.setFinish(id);
-  }, []);
-
-  const handleSelectRoofTint = useCallback((hex: string) => {
-    setActiveRoofTint(hex);
-    engineRef.current?.setRoofTint(hex);
-  }, []);
-
-  const handleSelectTimber = useCallback((hex: string) => {
-    setActiveTimber(hex);
-    engineRef.current?.setTimberColor(hex);
-  }, []);
-
-  const handleSelectLight = useCallback(
-    (id: LightingPresetId) => {
-      setActiveLight(id);
-      const h = PRESET_TO_HOUR[id];
-      setSunHour(h);
-      const s = computeSolarState(h, dayOfYear);
-      setSolarReadout({
-        elevationDeg: s.elevationDeg,
-        azimuthDeg: s.azimuthDeg,
-        irradianceWm2: s.irradianceWm2,
-      });
-      engineRef.current?.setLighting(id);
-    },
-    [dayOfYear]
-  );
-
-  const handleChangeSunHour = useCallback(
-    (hour: number) => {
-      setSunHour(hour);
-      const s = computeSolarState(hour, dayOfYear);
-      setSolarReadout({
-        elevationDeg: s.elevationDeg,
-        azimuthDeg: s.azimuthDeg,
-        irradianceWm2: s.irradianceWm2,
-      });
-      engineRef.current?.setSunHour(hour, dayOfYear);
-    },
-    [dayOfYear]
-  );
-
-  const handleChangeDayOfYear = useCallback(
-    (day: number) => {
-      setDayOfYear(day);
-      const s = computeSolarState(sunHour, day);
-      setSolarReadout({
-        elevationDeg: s.elevationDeg,
-        azimuthDeg: s.azimuthDeg,
-        irradianceWm2: s.irradianceWm2,
-      });
-      engineRef.current?.setSunHour(sunHour, day);
-    },
-    [sunHour]
-  );
-
-  const handleToggleDoors = useCallback(() => {
-    setDoorsOpen((prev) => {
-      const next = !prev;
-      engineRef.current?.setDoorsOpen(next);
-      return next;
-    });
-  }, []);
-
-  const handleToggleLights = useCallback(() => {
-    setLightsOn((prev) => {
-      const next = prev === null ? true : prev === true ? false : null;
-      engineRef.current?.setLightsOverride(next);
-      return next;
-    });
-  }, []);
-
-  const handleToggleDimensions = useCallback(() => {
-    setDimensionsVisible((prev) => {
-      const next = !prev;
-      engineRef.current?.setDimensionsVisible(next);
-      return next;
-    });
-  }, []);
-
-  const handleToggleSunPath = useCallback(() => {
-    setSunPathVisible((prev) => {
-      const next = !prev;
-      engineRef.current?.setSunPathVisible(next);
-      return next;
-    });
-  }, []);
-
-  const handleToggleFans = useCallback(() => {
-    setFansSpinning((prev) => {
-      const next = !prev;
-      engineRef.current?.setCeilingFansSpinning(next);
-      return next;
-    });
-  }, []);
-
-  const handleChangeQuality = useCallback((q: RenderQuality) => {
-    setRenderQuality(q);
-    engineRef.current?.setRenderQuality(q);
-  }, []);
-
-  const handleSnapshot = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const dataUrl = engine.captureSnapshot();
-    const link = document.createElement('a');
-    const tag = activeSeat ? activeSeat.id : navMode === 'walk' ? 'walkthrough' : navMode === 'tour' ? 'tour' : activeView;
-    link.download = `cedar-ridge-${tag}.png`;
-    link.href = dataUrl;
-    link.click();
-  }, [activeSeat, activeView, navMode]);
+  const activeProject = PROJECTS.find((p) => p.id === activeProjectId)!;
 
   useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
-
-    const engine = new HouseSceneEngine(container, {
-      onRoomSelect: (roomId) => {
-        handleSelectView(roomId);
-      },
-      onSeatChange: (seat) => {
-        setActiveSeat(seat);
-      },
-      onNavModeChange: (mode) => {
-        setNavMode(mode);
-      },
-      onDoorChange: (state) => {
-        setDoorsOpen(state.front || state.patio);
-      },
-      onHoverChange: (hint) => {
-        setHoverHint(hint);
-      },
-      onPoseUpdate: (nextPose) => {
-        setPose(nextPose);
-      },
-      onTelemetry: (t) => {
-        setTelemetry(t);
-      },
-      onWebGLContextLost: () => setContextLost(true),
-      onWebGLContextRestored: () => setContextLost(false),
-    });
+    const el = mountRef.current;
+    if (!el) return;
+    const engine = new SkylineEngine(el);
     engineRef.current = engine;
-
     return () => {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [handleSelectView]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'h' || e.key === 'H') {
-        setInspectorOpen((prev) => !prev);
-      }
-      if (e.key === 'm' || e.key === 'M') {
-        setMinimapOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    if (!showIntro) return;
+    const timer = window.setTimeout(() => setShowIntro(false), 1250);
+    return () => window.clearTimeout(timer);
+  }, [showIntro]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedItems));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [savedItems]);
+
+  const handleSelectProject = useCallback((id: ProjectId) => {
+    const spec = PROJECTS.find((p) => p.id === id)!;
+    setActiveProjectId(id);
+    const defaultFloor = spec.totalFloors > 2 ? Math.round(spec.totalFloors * 0.65) : 1;
+    setSelectedFloor(defaultFloor);
+    setDrawerOpen(false);
+    setBuildPct(spec.completionPct);
+    engineRef.current?.selectProject(id);
+  }, []);
+
+  const handleChangeTab = useCallback(
+    (tab: StudioTab) => {
+      setActiveTab(tab);
+      const engine = engineRef.current;
+      if (!engine) return;
+      if (tab === 'projects' || tab === 'review') {
+        setDrawerOpen(false);
+        engine.setOverviewView();
+      } else if (tab === 'floors') {
+        engine.focusFloor(selectedFloor, drawerOpen);
+      } else if (tab === 'design') {
+        setDrawerOpen(true);
+        engine.focusFloor(selectedFloor, true);
+      } else if (tab === 'build') {
+        setDrawerOpen(false);
+        engine.setBuildProgress(buildPct);
+      }
+    },
+    [selectedFloor, drawerOpen, buildPct]
+  );
+
+  const handleChangeFloor = useCallback(
+    (floor: number) => {
+      setSelectedFloor(floor);
+      engineRef.current?.focusFloor(floor, drawerOpen);
+    },
+    [drawerOpen]
+  );
+
+  const handleToggleDrawer = useCallback(
+    (open: boolean) => {
+      setDrawerOpen(open);
+      engineRef.current?.focusFloor(selectedFloor, open);
+    },
+    [selectedFloor]
+  );
+
+  const pushUndo = useCallback(() => {
+    setUndoStack((prev) => [
+      ...prev.slice(-9),
+      { style: activeStyle, flooringId: activeFlooringId, sofaId: activeSofaId },
+    ]);
+  }, [activeStyle, activeFlooringId, activeSofaId]);
+
+  const handleSelectStyle = useCallback(
+    (preset: DesignPreset) => {
+      pushUndo();
+      setActiveStyle(preset);
+      engineRef.current?.applyDesignPreset(preset, preset.floorColor, preset.sofaColor);
+    },
+    [pushUndo]
+  );
+
+  const handleSelectFlooring = useCallback(
+    (id: string) => {
+      pushUndo();
+      setActiveFlooringId(id);
+      const f = FLOORING_OPTIONS.find((x) => x.id === id);
+      const s = SOFA_OPTIONS.find((x) => x.id === activeSofaId);
+      engineRef.current?.applyDesignPreset(activeStyle, f?.color, s?.color);
+    },
+    [pushUndo, activeStyle, activeSofaId]
+  );
+
+  const handleSelectSofa = useCallback(
+    (id: string) => {
+      pushUndo();
+      setActiveSofaId(id);
+      const f = FLOORING_OPTIONS.find((x) => x.id === activeFlooringId);
+      const s = SOFA_OPTIONS.find((x) => x.id === id);
+      engineRef.current?.applyDesignPreset(activeStyle, f?.color, s?.color);
+    },
+    [pushUndo, activeStyle, activeFlooringId]
+  );
+
+  const handleUndoDesign = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setActiveStyle(last.style);
+      setActiveFlooringId(last.flooringId);
+      setActiveSofaId(last.sofaId);
+      const f = FLOORING_OPTIONS.find((x) => x.id === last.flooringId);
+      const s = SOFA_OPTIONS.find((x) => x.id === last.sofaId);
+      engineRef.current?.applyDesignPreset(last.style, f?.color, s?.color);
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const handleChangeBuildPct = useCallback((pct: number) => {
+    setBuildPct(pct);
+    engineRef.current?.setBuildProgress(pct);
+  }, []);
+
+  const handleSelectMood = useCallback((mood: SkyMood) => {
+    setSkyMood(mood);
+    const map: Record<SkyMood, number> = {
+      morning: 7.8,
+      daylight: 13.5,
+      golden: 17.7,
+      night: 20.4,
+    };
+    setSunHour(map[mood]);
+    engineRef.current?.setSkyMood(mood);
+  }, []);
+
+  const handleChangeSunHour = useCallback((hour: number) => {
+    setSunHour(hour);
+    setSkyMood(hour >= 19.2 ? 'night' : hour >= 16.5 ? 'golden' : hour < 9.5 ? 'morning' : 'daylight');
+    engineRef.current?.setSunHour(hour);
+  }, []);
+
+  const handleToggleLights = useCallback(() => {
+    setLightsOn((prev) => {
+      const next = !prev;
+      engineRef.current?.setInteriorLights(next);
+      return next;
+    });
+  }, []);
+
+  const currentKey = `${activeProjectId}-${selectedFloor}-${activeStyle.id}`;
+  const isCurrentSaved = savedItems.some((x) => x.key === currentKey);
+
+  const handleToggleSave = useCallback(() => {
+    setSavedItems((prev) => {
+      if (prev.some((x) => x.key === currentKey)) {
+        return prev.filter((x) => x.key !== currentKey);
+      }
+      const unit = getFloorUnit(activeProject, selectedFloor);
+      const f = FLOORING_OPTIONS.find((x) => x.id === activeFlooringId) ?? FLOORING_OPTIONS[0];
+      const s = SOFA_OPTIONS.find((x) => x.id === activeSofaId) ?? SOFA_OPTIONS[0];
+      const priceUsd = unit.priceUsd + activeStyle.deltaUsd + f.deltaUsd + s.deltaUsd;
+      return [
+        {
+          key: currentKey,
+          projectId: activeProjectId,
+          projectName: activeProject.name,
+          floor: selectedFloor,
+          styleLabel: activeStyle.label,
+          priceUsd,
+        },
+        ...prev,
+      ];
+    });
+  }, [currentKey, activeProject, activeProjectId, selectedFloor, activeStyle, activeFlooringId, activeSofaId]);
+
+  const handleSnapshot = useCallback(() => {
+    const dataUrl = engineRef.current?.captureSnapshot();
+    if (!dataUrl) return;
+    const link = document.createElement('a');
+    link.download = `${activeProjectId}-floor-${selectedFloor}.png`;
+    link.href = dataUrl;
+    link.click();
+  }, [activeProjectId, selectedFloor]);
+
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#0f1215]">
+    <main className="relative h-screen w-screen overflow-hidden bg-[#0e1116]">
       <div
         ref={mountRef}
         className="h-full w-full"
-        aria-label="Interactive 3D architectural visualization of Cedar Ridge Cottage"
+        aria-label="Live interactive 3D skyline and house review world"
       />
 
-      {contextLost && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141312]/92 text-[#f4efe8] p-6">
-          <div className="max-w-sm border border-white/15 bg-[#1c1b19] p-5 text-center" style={{ borderRadius: 4 }}>
-            <h2 className="font-[var(--font-display)] text-base font-semibold">WebGL Context Paused</h2>
-            <p className="mt-1.5 text-sm text-[#c4bcb0]">
-              The graphics context was interrupted. Restore your browser window or reload to resume the 3D studio.
-            </p>
+      {/* Signature Lift-Door Intro Curtain (click to skip instantly) */}
+      {showIntro && (
+        <div
+          onClick={() => setShowIntro(false)}
+          className="fixed inset-0 z-50 flex cursor-pointer pointer-events-auto"
+          aria-hidden="true"
+        >
+          <div className="lift-left h-full w-1/2 bg-[#0f1318] border-r border-[#2b343e] flex items-center justify-end pr-4 sm:pr-6">
+            <span className="font-display text-3xl sm:text-5xl font-semibold tracking-[-0.03em] text-[#f1f4f8]">
+              sky
+            </span>
+          </div>
+          <div className="lift-right h-full w-1/2 bg-[#0f1318] border-l border-[#2b343e] flex items-center justify-start pl-4 sm:pl-6">
+            <span className="font-display text-3xl sm:text-5xl font-semibold tracking-[-0.03em] text-[#46a6a0]">
+              line
+            </span>
           </div>
         </div>
       )}
 
-      <SceneHUD
-        activeView={activeView}
-        navMode={navMode}
-        activeSeat={activeSeat}
-        activeRoofMode={activeRoofMode}
-        explodeAmount={explodeAmount}
-        activeFinish={activeFinish}
-        activeRoofTint={activeRoofTint}
-        activeTimber={activeTimber}
-        activeLensId={activeLensId}
-        activeLight={activeLight}
+      <SkylineStudioUI
+        activeTab={activeTab}
+        activeProject={activeProject}
+        selectedFloor={selectedFloor}
+        drawerOpen={drawerOpen}
+        activeStyle={activeStyle}
+        activeFlooringId={activeFlooringId}
+        activeSofaId={activeSofaId}
+        canUndo={undoStack.length > 0}
+        buildPct={buildPct}
+        skyMood={skyMood}
         sunHour={sunHour}
-        dayOfYear={dayOfYear}
-        solarReadout={solarReadout}
-        doorsOpen={doorsOpen}
         lightsOn={lightsOn}
-        dimensionsVisible={dimensionsVisible}
-        sunPathVisible={sunPathVisible}
-        fansSpinning={fansSpinning}
-        tourPaused={tourPaused}
-        renderQuality={renderQuality}
-        pose={pose}
-        telemetry={telemetry}
-        hoverHint={hoverHint}
-        inspectorOpen={inspectorOpen}
-        minimapOpen={minimapOpen}
-        onSelectView={handleSelectView}
-        onEnterWalk={handleEnterWalk}
-        onExitWalk={handleExitWalk}
-        onEnterTour={handleEnterTour}
-        onToggleTourPause={handleToggleTourPause}
-        onSitAt={handleSitAt}
-        onStandUp={handleStandUp}
-        onCycleSeat={handleCycleSeat}
-        onSelectLens={handleSelectLens}
-        onSelectRoofMode={handleSelectRoofMode}
-        onChangeExplode={handleChangeExplode}
-        onSelectFinish={handleSelectFinish}
-        onSelectRoofTint={handleSelectRoofTint}
-        onSelectTimber={handleSelectTimber}
-        onSelectLight={handleSelectLight}
+        savedItems={savedItems}
+        isCurrentSaved={isCurrentSaved}
+        onChangeTab={handleChangeTab}
+        onSelectProject={handleSelectProject}
+        onChangeFloor={handleChangeFloor}
+        onToggleDrawer={handleToggleDrawer}
+        onSelectStyle={handleSelectStyle}
+        onSelectFlooring={handleSelectFlooring}
+        onSelectSofa={handleSelectSofa}
+        onUndoDesign={handleUndoDesign}
+        onChangeBuildPct={handleChangeBuildPct}
+        onSelectMood={handleSelectMood}
         onChangeSunHour={handleChangeSunHour}
-        onChangeDayOfYear={handleChangeDayOfYear}
-        onToggleDoors={handleToggleDoors}
         onToggleLights={handleToggleLights}
-        onToggleDimensions={handleToggleDimensions}
-        onToggleSunPath={handleToggleSunPath}
-        onToggleFans={handleToggleFans}
-        onChangeQuality={handleChangeQuality}
-        onToggleInspector={() => setInspectorOpen((v) => !v)}
-        onToggleMinimap={() => setMinimapOpen((v) => !v)}
+        onToggleSave={handleToggleSave}
+        onRemoveSaved={(k) => setSavedItems((prev) => prev.filter((x) => x.key !== k))}
         onSnapshot={handleSnapshot}
       />
     </main>
