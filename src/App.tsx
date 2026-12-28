@@ -1,66 +1,51 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  DESIGN_PRESETS,
-  FLOORING_OPTIONS,
-  PROJECTS,
-  SOFA_OPTIONS,
-  getFloorUnit,
-  type DesignPreset,
-  type ProjectId,
-  type SkyMood,
-  type StudioTab,
-} from './scene/catalog';
-import { SkylineEngine } from './scene/SkylineEngine';
-import { SkylineStudioUI, type SavedItem } from './components/SkylineStudioUI';
-
-const STORAGE_KEY = 'skyline_studio_saved_v1';
-
-interface DesignSnapshot {
-  style: DesignPreset;
-  flooringId: string;
-  sofaId: string;
-}
+  FLOOR_FINISHES,
+  INTERIOR_STYLES,
+  LUXURY_PROPERTIES,
+  SOFA_FINISHES,
+  type AppScreen,
+  type InteriorStylePreset,
+  type LuxuryPropertyId,
+  type RoomId,
+} from './scene/luxuryCatalog';
+import { LuxurySkylineEngine, type WalkPose } from './scene/LuxurySkylineEngine';
+import { LuxurySkylineUI } from './components/LuxurySkylineUI';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<SkylineEngine | null>(null);
+  const engineRef = useRef<LuxurySkylineEngine | null>(null);
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('projects');
-  const [activeProjectId, setActiveProjectId] = useState<ProjectId>('aurelia-tower');
-  const [selectedFloor, setSelectedFloor] = useState<number>(28);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [screen, setScreen] = useState<AppScreen>('explore');
+  const [propertyId, setPropertyId] = useState<LuxuryPropertyId>('aurelia');
+  const [selectedFloor, setSelectedFloor] = useState<number>(31);
+  const [activeRoom, setActiveRoom] = useState<RoomId>('living');
+  const [activeStyle, setActiveStyle] = useState<InteriorStylePreset>(INTERIOR_STYLES[0]);
+  const [floorFinishId, setFloorFinishId] = useState<string>(FLOOR_FINISHES[0].id);
+  const [sofaFinishId, setSofaFinishId] = useState<string>(SOFA_FINISHES[0].id);
+  const [undoStack, setUndoStack] = useState<
+    { style: InteriorStylePreset; floorId: string; sofaId: string }[]
+  >([]);
+  const [buildPct, setBuildPct] = useState<number>(72);
+  const [sunHour, setSunHour] = useState<number>(17.25);
+  const [lightsOn, setLightsOn] = useState<boolean>(true);
+  const [savedKeys, setSavedKeys] = useState<string[]>([]);
+  const [walkPose, setWalkPose] = useState<WalkPose>({ x: -3.9, z: -0.35, yaw: 0.7 });
 
-  const [activeStyle, setActiveStyle] = useState<DesignPreset>(DESIGN_PRESETS[0]);
-  const [activeFlooringId, setActiveFlooringId] = useState<string>(FLOORING_OPTIONS[0].id);
-  const [activeSofaId, setActiveSofaId] = useState<string>(SOFA_OPTIONS[0].id);
-  const [undoStack, setUndoStack] = useState<DesignSnapshot[]>([]);
-
-  const [buildPct, setBuildPct] = useState<number>(68);
-  const [skyMood, setSkyMood] = useState<SkyMood>('daylight');
-  const [sunHour, setSunHour] = useState<number>(13.5);
-  const [lightsOn, setLightsOn] = useState<boolean>(false);
-
-  // Brief architectural lift-door curtain intro (immediately skippable!)
-  const [showIntro, setShowIntro] = useState(() => {
+  // Signature fluted bronze elevator doors intro (`00:00`!)
+  const [showDoors, setShowDoors] = useState(() => {
     if (typeof window === 'undefined') return false;
     return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
+  const [liftFloor, setLiftFloor] = useState<number>(1);
 
-  const [savedItems, setSavedItems] = useState<SavedItem[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SavedItem[]) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const activeProject = PROJECTS.find((p) => p.id === activeProjectId)!;
+  const activeProperty = LUXURY_PROPERTIES.find((p) => p.id === propertyId)!;
+  const saveKey = `${propertyId}-${selectedFloor}`;
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
-    const engine = new SkylineEngine(el);
+    const engine = new LuxurySkylineEngine(el, (pose) => setWalkPose(pose));
     engineRef.current = engine;
     return () => {
       engine.dispose();
@@ -69,241 +54,202 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!showIntro) return;
-    const timer = window.setTimeout(() => setShowIntro(false), 1250);
-    return () => window.clearTimeout(timer);
-  }, [showIntro]);
+    if (!showDoors) return;
+    const step = window.setInterval(() => {
+      setLiftFloor((f) => (f >= 40 ? 40 : Math.min(40, f + 5)));
+    }, 65);
+    const done = window.setTimeout(() => setShowDoors(false), 1520);
+    return () => {
+      window.clearInterval(step);
+      window.clearTimeout(done);
+    };
+  }, [showDoors]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedItems));
-    } catch {
-      // ignore storage quota errors
+  const handleChangeScreen = useCallback((next: AppScreen) => {
+    setScreen(next);
+    if (next === 'floors') {
+      // Soft luminous daylight mist for effortless floor browsing (`00:12`!)
+      setSunHour(13.2);
+      engineRef.current?.setSunHour(13.2);
+    } else if (next === 'cutaway') {
+      // Warm champagne golden hour highlighting the curved oak floorplate (`00:18`!)
+      setSunHour(17.15);
+      engineRef.current?.setSunHour(17.15);
+    } else if (next === 'reserve') {
+      // Dramatic luxury twilight split-floor reveal (`00:28`!)
+      setSunHour(20.1);
+      engineRef.current?.setSunHour(20.1);
+      setLightsOn(true);
+      engineRef.current?.setLightsOn(true);
+    } else if (next === 'explore') {
+      setSunHour(17.25);
+      engineRef.current?.setSunHour(17.25);
     }
-  }, [savedItems]);
-
-  const handleSelectProject = useCallback((id: ProjectId) => {
-    const spec = PROJECTS.find((p) => p.id === id)!;
-    setActiveProjectId(id);
-    const defaultFloor = spec.totalFloors > 2 ? Math.round(spec.totalFloors * 0.65) : 1;
-    setSelectedFloor(defaultFloor);
-    setDrawerOpen(false);
-    setBuildPct(spec.completionPct);
-    engineRef.current?.selectProject(id);
+    engineRef.current?.setScreen(next);
   }, []);
 
-  const handleChangeTab = useCallback(
-    (tab: StudioTab) => {
-      setActiveTab(tab);
-      const engine = engineRef.current;
-      if (!engine) return;
-      if (tab === 'projects' || tab === 'review') {
-        setDrawerOpen(false);
-        engine.setOverviewView();
-      } else if (tab === 'floors') {
-        engine.focusFloor(selectedFloor, drawerOpen);
-      } else if (tab === 'design') {
-        setDrawerOpen(true);
-        engine.focusFloor(selectedFloor, true);
-      } else if (tab === 'build') {
-        setDrawerOpen(false);
-        engine.setBuildProgress(buildPct);
-      }
-    },
-    [selectedFloor, drawerOpen, buildPct]
-  );
+  const handleSelectProperty = useCallback((id: LuxuryPropertyId) => {
+    const prop = LUXURY_PROPERTIES.find((p) => p.id === id)!;
+    setPropertyId(id);
+    setSelectedFloor(prop.totalFloors > 3 ? Math.round(prop.totalFloors * 0.75) : 1);
+    setBuildPct(prop.completionPct);
+    engineRef.current?.setProperty(id);
+  }, []);
 
-  const handleChangeFloor = useCallback(
-    (floor: number) => {
-      setSelectedFloor(floor);
-      engineRef.current?.focusFloor(floor, drawerOpen);
-    },
-    [drawerOpen]
-  );
+  const handleChangeFloor = useCallback((floor: number) => {
+    setSelectedFloor(floor);
+    engineRef.current?.setSelectedFloor(floor);
+  }, []);
 
-  const handleToggleDrawer = useCallback(
-    (open: boolean) => {
-      setDrawerOpen(open);
-      engineRef.current?.focusFloor(selectedFloor, open);
-    },
-    [selectedFloor]
-  );
+  const handleSelectRoom = useCallback((room: RoomId) => {
+    setActiveRoom(room);
+    engineRef.current?.setRoom(room);
+  }, []);
 
   const pushUndo = useCallback(() => {
     setUndoStack((prev) => [
-      ...prev.slice(-9),
-      { style: activeStyle, flooringId: activeFlooringId, sofaId: activeSofaId },
+      ...prev.slice(-8),
+      { style: activeStyle, floorId: floorFinishId, sofaId: sofaFinishId },
     ]);
-  }, [activeStyle, activeFlooringId, activeSofaId]);
+  }, [activeStyle, floorFinishId, sofaFinishId]);
 
   const handleSelectStyle = useCallback(
-    (preset: DesignPreset) => {
+    (st: InteriorStylePreset) => {
       pushUndo();
-      setActiveStyle(preset);
-      engineRef.current?.applyDesignPreset(preset, preset.floorColor, preset.sofaColor);
+      setActiveStyle(st);
+      engineRef.current?.applyInteriorStyle(st, st.floor, st.sofa);
     },
     [pushUndo]
   );
 
-  const handleSelectFlooring = useCallback(
+  const handleSelectFloorFinish = useCallback(
     (id: string) => {
       pushUndo();
-      setActiveFlooringId(id);
-      const f = FLOORING_OPTIONS.find((x) => x.id === id);
-      const s = SOFA_OPTIONS.find((x) => x.id === activeSofaId);
-      engineRef.current?.applyDesignPreset(activeStyle, f?.color, s?.color);
+      setFloorFinishId(id);
+      const ff = FLOOR_FINISHES.find((x) => x.id === id);
+      const sf = SOFA_FINISHES.find((x) => x.id === sofaFinishId);
+      engineRef.current?.applyInteriorStyle(activeStyle, ff?.color, sf?.color);
     },
-    [pushUndo, activeStyle, activeSofaId]
+    [pushUndo, activeStyle, sofaFinishId]
   );
 
-  const handleSelectSofa = useCallback(
+  const handleSelectSofaFinish = useCallback(
     (id: string) => {
       pushUndo();
-      setActiveSofaId(id);
-      const f = FLOORING_OPTIONS.find((x) => x.id === activeFlooringId);
-      const s = SOFA_OPTIONS.find((x) => x.id === id);
-      engineRef.current?.applyDesignPreset(activeStyle, f?.color, s?.color);
+      setSofaFinishId(id);
+      const ff = FLOOR_FINISHES.find((x) => x.id === floorFinishId);
+      const sf = SOFA_FINISHES.find((x) => x.id === id);
+      engineRef.current?.applyInteriorStyle(activeStyle, ff?.color, sf?.color);
     },
-    [pushUndo, activeStyle, activeFlooringId]
+    [pushUndo, activeStyle, floorFinishId]
   );
 
-  const handleUndoDesign = useCallback(() => {
+  const handleUndo = useCallback(() => {
     setUndoStack((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
       setActiveStyle(last.style);
-      setActiveFlooringId(last.flooringId);
-      setActiveSofaId(last.sofaId);
-      const f = FLOORING_OPTIONS.find((x) => x.id === last.flooringId);
-      const s = SOFA_OPTIONS.find((x) => x.id === last.sofaId);
-      engineRef.current?.applyDesignPreset(last.style, f?.color, s?.color);
+      setFloorFinishId(last.floorId);
+      setSofaFinishId(last.sofaId);
+      const ff = FLOOR_FINISHES.find((x) => x.id === last.floorId);
+      const sf = SOFA_FINISHES.find((x) => x.id === last.sofaId);
+      engineRef.current?.applyInteriorStyle(last.style, ff?.color, sf?.color);
       return prev.slice(0, -1);
     });
   }, []);
 
   const handleChangeBuildPct = useCallback((pct: number) => {
     setBuildPct(pct);
-    engineRef.current?.setBuildProgress(pct);
+    engineRef.current?.setBuildPct(pct);
   }, []);
 
-  const handleSelectMood = useCallback((mood: SkyMood) => {
-    setSkyMood(mood);
-    const map: Record<SkyMood, number> = {
-      morning: 7.8,
-      daylight: 13.5,
-      golden: 17.7,
-      night: 20.4,
-    };
-    setSunHour(map[mood]);
-    engineRef.current?.setSkyMood(mood);
-  }, []);
-
-  const handleChangeSunHour = useCallback((hour: number) => {
-    setSunHour(hour);
-    setSkyMood(hour >= 19.2 ? 'night' : hour >= 16.5 ? 'golden' : hour < 9.5 ? 'morning' : 'daylight');
-    engineRef.current?.setSunHour(hour);
+  const handleChangeSunHour = useCallback((h: number) => {
+    setSunHour(h);
+    engineRef.current?.setSunHour(h);
   }, []);
 
   const handleToggleLights = useCallback(() => {
     setLightsOn((prev) => {
       const next = !prev;
-      engineRef.current?.setInteriorLights(next);
+      engineRef.current?.setLightsOn(next);
       return next;
     });
   }, []);
 
-  const currentKey = `${activeProjectId}-${selectedFloor}-${activeStyle.id}`;
-  const isCurrentSaved = savedItems.some((x) => x.key === currentKey);
-
-  const handleToggleSave = useCallback(() => {
-    setSavedItems((prev) => {
-      if (prev.some((x) => x.key === currentKey)) {
-        return prev.filter((x) => x.key !== currentKey);
-      }
-      const unit = getFloorUnit(activeProject, selectedFloor);
-      const f = FLOORING_OPTIONS.find((x) => x.id === activeFlooringId) ?? FLOORING_OPTIONS[0];
-      const s = SOFA_OPTIONS.find((x) => x.id === activeSofaId) ?? SOFA_OPTIONS[0];
-      const priceUsd = unit.priceUsd + activeStyle.deltaUsd + f.deltaUsd + s.deltaUsd;
-      return [
-        {
-          key: currentKey,
-          projectId: activeProjectId,
-          projectName: activeProject.name,
-          floor: selectedFloor,
-          styleLabel: activeStyle.label,
-          priceUsd,
-        },
-        ...prev,
-      ];
-    });
-  }, [currentKey, activeProject, activeProjectId, selectedFloor, activeStyle, activeFlooringId, activeSofaId]);
+  const handleToggleSaved = useCallback(() => {
+    setSavedKeys((prev) =>
+      prev.includes(saveKey) ? prev.filter((k) => k !== saveKey) : [...prev, saveKey]
+    );
+  }, [saveKey]);
 
   const handleSnapshot = useCallback(() => {
-    const dataUrl = engineRef.current?.captureSnapshot();
-    if (!dataUrl) return;
-    const link = document.createElement('a');
-    link.download = `${activeProjectId}-floor-${selectedFloor}.png`;
-    link.href = dataUrl;
-    link.click();
-  }, [activeProjectId, selectedFloor]);
+    const url = engineRef.current?.captureSnapshot();
+    if (!url) return;
+    const a = document.createElement('a');
+    a.download = `skyline-${propertyId}-floor-${selectedFloor}.png`;
+    a.href = url;
+    a.click();
+  }, [propertyId, selectedFloor]);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#0e1116]">
+    <main className="relative h-screen w-screen overflow-hidden bg-[#18130f]">
       <div
         ref={mountRef}
         className="h-full w-full"
-        aria-label="Live interactive 3D skyline and house review world"
+        aria-label="Live interactive 3D architectural residences world"
       />
 
-      {/* Signature Lift-Door Intro Curtain (click to skip instantly) */}
-      {showIntro && (
+      {/* Signature Fluted Bronze Elevator Doors Opening (`00:00`!) */}
+      {showDoors && (
         <div
-          onClick={() => setShowIntro(false)}
+          onClick={() => setShowDoors(false)}
           className="fixed inset-0 z-50 flex cursor-pointer pointer-events-auto"
           aria-hidden="true"
         >
-          <div className="lift-left h-full w-1/2 bg-[#0f1318] border-r border-[#2b343e] flex items-center justify-end pr-4 sm:pr-6">
-            <span className="font-display text-3xl sm:text-5xl font-semibold tracking-[-0.03em] text-[#f1f4f8]">
+          <div className="lift-bronze-left relative h-full w-1/2 fluted-bronze border-r border-[#e4be84]/50 flex items-center justify-end pr-2">
+            <span className="font-display text-4xl sm:text-6xl font-light tracking-[-0.03em] text-[#f8f1e4]">
               sky
             </span>
           </div>
-          <div className="lift-right h-full w-1/2 bg-[#0f1318] border-l border-[#2b343e] flex items-center justify-start pl-4 sm:pl-6">
-            <span className="font-display text-3xl sm:text-5xl font-semibold tracking-[-0.03em] text-[#46a6a0]">
+          <div className="lift-bronze-right relative h-full w-1/2 fluted-bronze border-l border-[#2a1d13] flex items-center justify-start pl-2">
+            <span className="font-display text-4xl sm:text-6xl font-light tracking-[-0.03em] text-[#f8f1e4]">
               line
             </span>
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 top-10 flex justify-center">
+            <div className="rounded-md border border-[#d6ae74]/50 bg-[#1a130d]/90 px-4 py-1 text-sm font-semibold tabular-nums text-[#f2d6a6]">
+              {liftFloor}
+            </div>
           </div>
         </div>
       )}
 
-      <SkylineStudioUI
-        activeTab={activeTab}
-        activeProject={activeProject}
+      <LuxurySkylineUI
+        screen={screen}
+        activeProperty={activeProperty}
         selectedFloor={selectedFloor}
-        drawerOpen={drawerOpen}
+        activeRoom={activeRoom}
         activeStyle={activeStyle}
-        activeFlooringId={activeFlooringId}
-        activeSofaId={activeSofaId}
+        floorFinishId={floorFinishId}
+        sofaFinishId={sofaFinishId}
         canUndo={undoStack.length > 0}
         buildPct={buildPct}
-        skyMood={skyMood}
         sunHour={sunHour}
         lightsOn={lightsOn}
-        savedItems={savedItems}
-        isCurrentSaved={isCurrentSaved}
-        onChangeTab={handleChangeTab}
-        onSelectProject={handleSelectProject}
+        saved={savedKeys.includes(saveKey)}
+        walkPose={walkPose}
+        onChangeScreen={handleChangeScreen}
+        onSelectProperty={handleSelectProperty}
         onChangeFloor={handleChangeFloor}
-        onToggleDrawer={handleToggleDrawer}
+        onSelectRoom={handleSelectRoom}
         onSelectStyle={handleSelectStyle}
-        onSelectFlooring={handleSelectFlooring}
-        onSelectSofa={handleSelectSofa}
-        onUndoDesign={handleUndoDesign}
+        onSelectFloorFinish={handleSelectFloorFinish}
+        onSelectSofaFinish={handleSelectSofaFinish}
+        onUndo={handleUndo}
         onChangeBuildPct={handleChangeBuildPct}
-        onSelectMood={handleSelectMood}
         onChangeSunHour={handleChangeSunHour}
         onToggleLights={handleToggleLights}
-        onToggleSave={handleToggleSave}
-        onRemoveSaved={(k) => setSavedItems((prev) => prev.filter((x) => x.key !== k))}
+        onToggleSaved={handleToggleSaved}
         onSnapshot={handleSnapshot}
       />
     </main>

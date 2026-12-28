@@ -120,14 +120,17 @@ export function createPhysicalSkyDome(): SkyDomeHandle {
           sky = mix(sky, cloudCol, density);
         }
 
-        // Subtle crisp starfield emerging smoothly during twilight & night
+        // Delicate pinpoint starfield emerging smoothly during twilight & night
         if (uNightFactor > 0.05 && dir.y > 0.02) {
-          vec2 starUv = floor(dir.xz / (dir.y + 0.35) * 145.0);
-          float s = hash21(starUv);
-          float sparkle = step(0.9935, s);
-          float twinkle = 0.65 + 0.35 * sin(uTime * 2.1 + s * 90.0);
-          float vis = smoothstep(0.02, 0.32, dir.y) * smoothstep(0.05, 0.85, uNightFactor);
-          sky += vec3(0.86, 0.91, 1.0) * sparkle * twinkle * vis * 0.85;
+          vec2 scaled = dir.xz / (dir.y + 0.35) * 235.0;
+          vec2 starCell = floor(scaled);
+          vec2 cellUv = fract(scaled) - 0.5;
+          float s = hash21(starCell);
+          float isStar = step(0.992, s);
+          float dotMask = smoothstep(0.26, 0.05, length(cellUv));
+          float twinkle = 0.68 + 0.32 * sin(uTime * 2.2 + s * 95.0);
+          float vis = smoothstep(0.02, 0.28, dir.y) * smoothstep(0.05, 0.85, uNightFactor);
+          sky += vec3(0.9, 0.93, 1.0) * isStar * dotMask * twinkle * vis * 0.95;
         }
 
         // Ground-bounce darkening gently below horizon

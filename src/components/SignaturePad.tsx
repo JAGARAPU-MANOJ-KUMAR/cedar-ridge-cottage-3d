@@ -23,7 +23,7 @@ export function SignaturePad({ onSignedChange }: SignaturePadProps) {
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#e8edf2';
+      ctx.strokeStyle = '#f2ebe1';
     }
   }, []);
 
@@ -74,17 +74,17 @@ export function SignaturePad({ onSignedChange }: SignaturePadProps) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-medium text-[#929eab]">Sign to approve specification</span>
+        <span className="text-xs font-medium text-[#d6beaa]">Sign to approve specification</span>
         <button
           type="button"
           onClick={clear}
-          className="flex items-center gap-1 text-[11px] text-[#929eab] hover:text-white cursor-pointer"
+          className="flex items-center gap-1 text-xs text-[#d6beaa] hover:text-white cursor-pointer"
         >
-          <RotateCcw className="h-3 w-3" />
+          <RotateCcw className="h-3.5 w-3.5" />
           <span>Clear</span>
         </button>
       </div>
-      <div className="relative border border-[#2a333d] bg-[#141920] overflow-hidden" style={{ borderRadius: 4 }}>
+      <div className="relative rounded-xl border border-[#6e4e37] bg-[#21140e] overflow-hidden">
         <canvas
           ref={canvasRef}
           onPointerDown={handleDown}
@@ -95,7 +95,7 @@ export function SignaturePad({ onSignedChange }: SignaturePadProps) {
           aria-label="Client signature pad"
         />
         {!hasInk && (
-          <div className="pointer-events-none absolute inset-x-3 bottom-3 border-b border-dashed border-[#3b4652] text-[11px] text-[#6d7a88] pb-0.5">
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 border-b border-dashed border-[#6e4e37] text-xs text-[#a8896f] pb-0.5">
             Sign here with mouse or touch
           </div>
         )}
